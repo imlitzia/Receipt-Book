@@ -1,5 +1,5 @@
 /* Receipt Book offline support. Change VERSION whenever you upload new app files. */
-const VERSION = 'rb-2026-11-26';
+const VERSION = 'rb-2026-11-29';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parse.js', 'manifest.webmanifest',
   'ocr.js', 'vendor/paddleocr.js', 'vendor/ort/ort.wasm.min.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
