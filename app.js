@@ -273,39 +273,31 @@ function render(){
 }
 
 /* ---------- on-device receipt reading ---------- */
-let ocrW=null;
-function ocrWorker(){
-  if(!ocrW){
-    ocrW=Tesseract.createWorker(['jpn','eng'],1,{workerPath:abs('vendor/worker.min.js'),corePath:abs('vendor/core/'),langPath:abs('vendor/lang'),gzip:true,
-      logger:m=>{if(E&&m&&typeof m.progress==='number'){const w=m.status==='recognizing text'?40+m.progress*60:m.progress*40;$('#ocrBar i').style.width=w.toFixed(0)+'%'}}})
-      .then(async w=>{await w.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});return w});
-    ocrW.catch(()=>{ocrW=null});
-  }
-  return ocrW;
-}
-function prepForOcr(img){
-  const long=Math.max(img.naturalWidth,img.naturalHeight),k=Math.min(2.5,Math.max(1,1800/long)),c=document.createElement('canvas');
-  const scale=Math.min(k,2400/long);c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);
-  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,c.width,c.height);
-  const d=x.getImageData(0,0,c.width,c.height),p=d.data,hist=new Uint32Array(256);
-  for(let i=0;i<p.length;i+=4){const g=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000|0;p[i]=g;hist[g]++}
-  let lo=0,hi=255,cut=c.width*c.height*0.01,acc=0;for(;lo<255;lo++){acc+=hist[lo];if(acc>cut)break}acc=0;for(;hi>0;hi--){acc+=hist[hi];if(acc>cut)break}
-  const span=Math.max(1,hi-lo);
-  for(let i=0;i<p.length;i+=4){const v=Math.max(0,Math.min(255,(p[i]-lo)*255/span));p[i]=p[i+1]=p[i+2]=v}
-  x.putImageData(d,0,0);return c;
-}
 function msg(t,busy){const m=$('#edMsg');m.hidden=!t;m.textContent=t||'';m.classList.toggle('busy',!!busy)}
+function bar(f){$('#ocrBar i').style.width=Math.round(Math.max(2,Math.min(100,f*100)))+'%'}
+/* What the app has learned from your corrections: shop names, item names, and each shop's category. */
+let LEARN={shops:{},items:{}};
+async function loadLearn(){try{const l=await idb.get('meta','learn');if(l&&l.shops)LEARN={shops:l.shops||{},items:l.items||{}}}catch{}}
+function history(){const h={};[...S.exps].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).forEach(e=>{if(e.merchant&&e.category)h[ReceiptParser.norm(e.merchant)]=e.category});return h}
+async function learnFrom(scan,rec){
+  if(!scan)return;let changed=false;const N=ReceiptParser.norm;
+  if(scan.shopKey&&rec.merchant&&rec.merchant!==scan.merchant){LEARN.shops[scan.shopKey]=rec.merchant;changed=true}
+  if(scan.items&&scan.items.length&&scan.items.length===rec.items.length)scan.items.forEach((it,i)=>{const nn=rec.items[i].name;if(it.name&&nn&&nn!==it.name&&Math.abs(num(it.price)-num(rec.items[i].price))<0.01){LEARN.items[N(it.name)]=nn;changed=true}});
+  if(changed){const keys=Object.keys(LEARN.items);if(keys.length>3000)keys.slice(0,keys.length-3000).forEach(k=>delete LEARN.items[k]);try{await idb.put('meta',LEARN,'learn')}catch{}}
+}
 async function extract(img){
-  const my=E;$('#reread').hidden=true;$('#ocrBar').hidden=false;$('#ocrBar i').style.width='2%';
-  msg(navigator.onLine||ocrW?'Reading the receipt on your phone…':'Reading the receipt…',true);
+  const my=E;$('#reread').hidden=true;$('#ocrBar').hidden=false;bar(0.02);
+  msg('Getting the receipt reader ready…',true);
   try{
-    const w=await ocrWorker();
-    const{data}=await w.recognize(prepForOcr(img));
+    const results=await RBOcr.read(img,(stage,f)=>{if(E!==my)return;
+      if(stage==='download'){msg(`Downloading the receipt reader (first time only, about 29 MB)… ${Math.round(f*100)}%`,true);bar(f*0.5)}
+      else if(stage==='prepare'||stage==='start'){msg('Reading the receipt…',true);bar(0.55)}
+      else if(stage==='read'){bar(0.55+f*0.45)}});
     if(E!==my)return;
-    const r=ReceiptParser.parseReceipt(data.text||'',{currency:S.set.currency,today:todayS()});
+    const r=ReceiptParser.parseReceipt(results,{currency:S.set.currency,today:todayS(),learn:LEARN,history:history()});
     $('#ocrText').textContent=r.text||'(no text found)';$('#ocrBox').hidden=false;
     readForm();
-    if(r.merchant&&!E.merchant)E.merchant=r.merchant;
+    if(r.merchant)E.merchant=r.merchant;
     if(r.date)E.date=r.date;
     if(r.time)E.time=r.time;
     if(r.currency)E.currency=r.currency;
@@ -313,12 +305,12 @@ async function extract(img){
     if(r.tax)E.tax=r.tax;
     if(r.payment)E.payment=r.payment;
     if(r.category)E.category=r.category;
-    if(r.items.length&&!E.items.length)E.items=r.items;
-    E.source='scan';fillForm();
-    const names={merchant:'shop',date:'date',time:'time',total:'total',tax:'tax',payment:'payment',category:'category',items:'items'};
-    const got=r.found.map(k=>names[k]).filter(Boolean);
-    msg(got.includes('total')?`Found the ${got.join(', ')}. Check every field before saving; phone text reading makes mistakes.`:'Couldn’t find the total. Try a flatter, brighter photo, or type it in.');
-  }catch(e){if(E===my)msg('Reading failed on this device. Fill in the details by hand, or try again.')}
+    if(r.items.length)E.items=r.items.map(i=>({...i}));
+    E.source='scan';E.scan={shopKey:r.shopKey,merchant:r.merchant,items:r.items.map(i=>({...i}))};fillForm();
+    if(!r.total)msg('Couldn’t find the total. Try a flatter, brighter photo with the whole receipt in the frame, or type it in.');
+    else if(r.itemsMatch)msg(`Read ${r.items.length} ${r.items.length===1?'item':'items'}; they add up to the total. Give it a quick check, then save.`);
+    else msg(r.items.length?'Read the receipt. The items don’t quite add up to the total (often tax, service or a discount line), so check them before saving.':'Read the total. No item lines found; add them by hand if you want them.');
+  }catch(e){if(E===my)msg('Couldn’t start the receipt reader: '+(e&&e.message||e)+'. Check your connection for the first scan, or fill it in by hand.')}
   finally{if(E===my){$('#ocrBar').hidden=true;$('#reread').hidden=!E.img}}
 }
 
@@ -381,6 +373,7 @@ async function saveEd(ev){
   const rec={id:E.id||newId(),date:E.date,time:E.time,merchant:E.merchant,category:E.category,payment:E.payment,total:E.total,currency:E.currency,tax:E.tax,conv:E.currency===S.set.currency?'':E.conv,
     items:E.items.filter(i=>String(i.name).trim()||num(i.price)).map(i=>({name:String(i.name).trim(),qty:num(i.qty)||1,price:num(i.price)})),note:E.note,photos:[...E.photos],
     source:E.source||'manual',created:E.created||Date.now()};
+  learnFrom(E.scan,rec);
   const wasNew=E.isNew;E=null;$('#ed').close();
   S.cur=rec.date;if(S.q){S.q='';$('#q').value=''}
   await putExp(rec);toast(wasNew?`Added to the ${fmtD(rec.date,{day:'numeric',month:'short'})} memo`:'Changes saved');
@@ -485,7 +478,7 @@ document.addEventListener('keydown',ev=>{if(ev.target.closest('input,textarea,se
 /* ---------- start ---------- */
 async function start(){
   render();
-  try{await idb.open();for(const r of await idb.all('recs'))applyRec(r)}catch{status('This browser blocks storage. Entries will not be kept.')}
+  try{await idb.open();for(const r of await idb.all('recs'))applyRec(r);await loadLearn()}catch{status('This browser blocks storage. Entries will not be kept.')}
   S.ready=true;render();
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   baseStatus();scheduleSync(0);

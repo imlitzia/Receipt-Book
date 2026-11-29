@@ -1,6 +1,6 @@
 # Receipt Book: setup guide
 
-Receipt Book is your own expense tracker. It runs on your phone as a home-screen app and reads receipts on the phone itself. It can sync through a Google Sheet in your own Google account. Nothing goes through Claude or any AI service.
+Receipt Book is your own expense tracker. It runs on your phone as a home-screen app and reads receipts on the phone itself, using the PaddleOCR text-reading engine. It can sync through a Google Sheet in your own Google account. Nothing goes through Claude or any AI service.
 
 Setup takes about 20 minutes, once. There are three parts:
 
@@ -94,9 +94,11 @@ You can work in the sheet as well as the app:
 
 ## Using the app
 
-- **Scan receipt:** take a photo or pick one. The app reads it on your phone and fills in what it can: shop, date, time, total, tax, payment method, category and items. **Always check the figures before saving.** Phone text reading gets totals and dates right most of the time but often misreads item names. To see what it read, open *Text found on the receipt*.
-  - The first scan downloads the reading engine (about 10 MB). After that, it works offline.
-  - For best results, lay the receipt flat in good light and fill the frame. Photograph long receipts in two parts and use **Add photo** for the second.
+- **Scan receipt:** take a photo or pick one. The app finds the receipt in the photo, cleans it up, and reads it on your phone: shop, date, time, total, tax, payment method, category and each item with its price. It tells you when the items add up to the total, which is a good sign everything was read correctly.
+  - The first scan downloads the reading engine (about 29 MB). After that, it works offline. Reading takes roughly 5–20 seconds depending on the phone.
+  - **It learns from your corrections.** If you fix a shop name or an item name before saving, the next receipt from that shop gets your version. The category you pick for a shop is reused next time too.
+  - For best results, lay the receipt flat, fill most of the frame, and avoid strong shadows. Photograph very long receipts in two parts and use **Add photo** for the second.
+  - To see exactly what was read, open *Text found on the receipt*.
 - **Day / Week / Month:** switch views at the top, and use **‹ ›** to move between periods. Tap a day in Week or Month view to open its memo.
 - **Edit:** tap any entry. **Delete** offers Undo for a few seconds.
 - **Memo:** each day has a free-text memo that saves as you type.
@@ -123,4 +125,4 @@ You can work in the sheet as well as the app:
 | `parse.js` | Turns the text read from a receipt into shop, date, total, items and so on |
 | `google-sheet-sync.gs` | The script you paste into your Google Sheet for sync |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Home-screen install and offline use |
-| `vendor/` | Tesseract.js (on-device text reading, Apache-2.0) with Japanese and English data |
+| `ocr.js`, `vendor/` | On-device receipt reading: PP-OCRv5 models (Apache-2.0) running in ONNX Runtime Web (MIT) via paddleocr.js (MIT) |
