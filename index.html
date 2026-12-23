@@ -59,6 +59,8 @@
     <label class="fl">Currency<input id="fCur" maxlength="3" autocomplete="off" style="text-transform:uppercase"></label>
     <label class="fl">Tax included<input id="fTax" inputmode="decimal" autocomplete="off"></label>
   </div>
+  <label class="fl">Who’s responsible<select id="fResp"></select></label>
+  <p class="mute hint" id="respHint" hidden>Add people (for example Me and Dad) in Settings → Members to tag who pays for each expense.</p>
   <label class="fl" id="convWrap" hidden>Counts as, in <span id="homeCur"></span><input id="fConv" inputmode="decimal" autocomplete="off"></label>
   <fieldset><legend>Items</legend>
     <div class="ih"><span>Item</span><span>Qty</span><span>Price</span><span></span></div>
@@ -80,6 +82,13 @@
     </div>
     <button type="submit" class="primary sm">Save</button>
   </form>
+
+  <div class="sec">
+    <h3>Members</h3>
+    <p class="note">People who can be responsible for a payment, such as Me and Dad. Tag each expense with one of them to see who owes what.</p>
+    <ul class="mems" id="mList"></ul>
+    <div class="madd"><input id="mName" placeholder="Name, e.g. Dad" autocomplete="off" aria-label="New member name"><button type="button" class="primary sm" id="mAdd">Add member</button></div>
+  </div>
 
   <div class="sec">
     <h3>Sync with Google Sheet</h3>

@@ -6,13 +6,13 @@
  */
 
 var TABLES = {
-  exp: { name: 'Expenses', head: ['Date', 'Time', 'Shop', 'Category', 'Paid with', 'Total', 'Currency', 'In home currency', 'Tax', 'Items', 'Note', 'Photos', 'ID', 'Photo IDs', 'Updated', 'Synced'], user: 12 },
+  exp: { name: 'Expenses', head: ['Date', 'Time', 'Shop', 'Category', 'Paid with', 'Total', 'Currency', 'In home currency', 'Tax', 'Items', 'Note', 'Responsible', 'Photos', 'ID', 'Photo IDs', 'Updated', 'Synced'], user: 13 },
   note: { name: 'Memos', head: ['Date', 'Memo', 'Updated', 'Synced'], user: 2 },
-  settings: { name: 'Settings', head: ['Home currency', 'Monthly budget', 'Updated', 'Synced'], user: 2 }
+  settings: { name: 'Settings', head: ['Home currency', 'Monthly budget', 'Members', 'Updated', 'Synced'], user: 3 }
 };
 var DEL = { name: 'Deleted', head: ['ID', 'Kind', 'Updated', 'Synced'] };
 var PH = { name: 'Photo files', head: ['Photo ID', 'File ID'] };
-var EXP_ID = 12, EXP_PIDS = 13; // zero-based columns in Expenses
+var EXP_RESP = 11, EXP_PHOTOS = 12, EXP_ID = 13, EXP_PIDS = 14; // zero-based columns in Expenses
 
 /* ---------- menu and one-time setup ---------- */
 
@@ -31,11 +31,11 @@ function setup() {
   var rows = Math.max(exp.getMaxRows() - 1, 1);
   exp.getRange(2, 1, rows, 1).setNumberFormat('yyyy-mm-dd');
   exp.getRange(2, 2, rows, 1).setNumberFormat('@');
-  [3, 4, 5, 7, 10, 11, 13, 14].forEach(function (c) { exp.getRange(2, c, rows, 1).setNumberFormat('@'); });
+  [3, 4, 5, 7, 10, 11, 12, 14, 15].forEach(function (c) { exp.getRange(2, c, rows, 1).setNumberFormat('@'); });
   exp.getRange(2, 6, rows, 1).setNumberFormat('#,##0.##');
   exp.getRange(2, 8, rows, 2).setNumberFormat('#,##0.##');
-  exp.getRange(1, 13, 1, 4).setFontColor('#999999');
-  exp.setColumnWidth(10, 320); exp.setColumnWidth(12, 220);
+  exp.getRange(1, EXP_ID + 1, 1, 4).setFontColor('#999999');
+  exp.setColumnWidth(10, 320); exp.setColumnWidth(EXP_PHOTOS + 1, 220);
   var memos = ss.getSheetByName(TABLES.note.name);
   memos.getRange(2, 1, Math.max(memos.getMaxRows() - 1, 1), 1).setNumberFormat('yyyy-mm-dd');
   memos.setColumnWidth(2, 480);
@@ -76,8 +76,22 @@ function sheetFor(ss, t) {
   if (sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, t.head.length).setValues([t.head]).setFontWeight('bold');
     sh.setFrozenRows(1);
-  }
+  } else addMissingColumns(sh, t);
   return sh;
+}
+
+// Sheets made by an older version of this script lack newer columns (e.g. Responsible, Members):
+// insert them in place so every row lines up with the current layout.
+function addMissingColumns(sh, t) {
+  var lastCol = sh.getLastColumn();
+  var head = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0].map(str) : [];
+  if (head.length >= t.head.length && t.head.every(function (h, i) { return head[i] === h; })) return;
+  for (var i = 0; i < t.head.length; i++) {
+    if (head[i] === t.head[i] || head.indexOf(t.head[i]) >= 0) continue;
+    if (i < head.length) sh.insertColumnBefore(i + 1);
+    sh.getRange(1, i + 1).setValue(t.head[i]).setFontWeight('bold');
+    head.splice(i, 0, t.head[i]);
+  }
 }
 
 function photoFolder() {
@@ -160,10 +174,10 @@ function recToRow(kind, rec, now, photoMap) {
     return [d.date || '', txt(d.time), txt(d.merchant), txt(d.category), txt(d.payment), num(d.total), txt(d.currency),
       d.conv === '' || d.conv === undefined || d.conv === null ? '' : num(d.conv),
       d.tax === '' || d.tax === undefined || d.tax === null ? '' : num(d.tax),
-      txt(itemsToText(d.items)), txt(d.note), links, rec.id, pids.join(','), Number(rec.updated), now];
+      txt(itemsToText(d.items)), txt(d.note), txt(d.responsible), links, rec.id, pids.join(','), Number(rec.updated), now];
   }
   if (kind === 'note') return [rec.id.slice(5), txt(d.text), Number(rec.updated), now];
-  return [txt(d.currency), d.budget === undefined ? '' : num(d.budget), Number(rec.updated), now];
+  return [txt(d.currency), d.budget === undefined ? '' : num(d.budget), txt((d.members || []).join(', ')), Number(rec.updated), now];
 }
 
 function rowToRec(kind, row) {
@@ -173,13 +187,14 @@ function rowToRec(kind, row) {
       date: fmtDate(row[0]), time: fmtTime(row[1]), merchant: str(row[2]), category: str(row[3]) || 'Other', payment: str(row[4]),
       total: num(row[5]), currency: str(row[6]).toUpperCase().slice(0, 3),
       conv: row[7] === '' ? '' : num(row[7]), tax: row[8] === '' ? null : num(row[8]),
-      items: textToItems(row[9]), note: str(row[10]),
+      items: textToItems(row[9]), note: str(row[10]), responsible: str(row[EXP_RESP]).trim(),
       photos: str(row[EXP_PIDS]).split(',').filter(function (x) { return x; })
     } };
   }
   if (kind === 'note') return { id: 'note:' + fmtDate(row[0]), kind: 'note', deleted: !str(row[1]).trim(), updated: Number(row[n - 2]) || 0, data: { text: str(row[1]) } };
   return { id: 'settings', kind: 'settings', deleted: false, updated: Number(row[n - 2]) || 0,
-    data: { currency: str(row[0]).toUpperCase() || 'JPY', budget: num(row[1]) } };
+    data: { currency: str(row[0]).toUpperCase() || 'JPY', budget: num(row[1]),
+      members: str(row[2]).split(',').map(function (x) { return x.trim(); }).filter(String) } };
 }
 
 function idOf(kind, row) {
@@ -284,7 +299,7 @@ function photoPut(id, b64) {
   exp.rows.forEach(function (row, i) {
     var pids = str(row[EXP_PIDS]).split(',').filter(String);
     if (pids.indexOf(id) < 0) return;
-    row[11] = pids.map(function (p) { return map[p] ? 'https://drive.google.com/file/d/' + map[p] + '/view' : ''; }).filter(String).join('\n');
+    row[EXP_PHOTOS] = pids.map(function (p) { return map[p] ? 'https://drive.google.com/file/d/' + map[p] + '/view' : ''; }).filter(String).join('\n');
     exp.changed[i] = true;
   });
   exp.save();
@@ -318,12 +333,13 @@ function onEdit(e) {
     Object.keys(TABLES).forEach(function (k) { if (TABLES[k].name === name) kind = k; });
     if (!kind) return;
     var t = TABLES[kind], w = t.head.length;
+    addMissingColumns(sh, t);
     if (e.range.getColumn() > t.user) return;
     var r0 = Math.max(2, e.range.getRow()), r1 = e.range.getRow() + e.range.getNumRows() - 1;
     if (r1 < 2) return;
     var now = Date.now(), vals = sh.getRange(r0, 1, r1 - r0 + 1, w).getValues(), tombs = [], toDelete = [];
     for (var i = 0; i < vals.length; i++) {
-      var row = vals[i], r = r0 + i, empty = row.slice(0, kind === 'exp' ? 11 : t.user).every(function (v) { return v === '' || v === null; });
+      var row = vals[i], r = r0 + i, empty = row.slice(0, kind === 'exp' ? EXP_PHOTOS : t.user).every(function (v) { return v === '' || v === null; });
       if (kind === 'exp') {
         if (empty) { if (row[EXP_ID]) { tombs.push([str(row[EXP_ID]), 'exp', now, now]); toDelete.push(r); } continue; }
         if (!row[EXP_ID]) sh.getRange(r, EXP_ID + 1).setValue('g' + now.toString(36) + r.toString(36));

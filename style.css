@@ -188,3 +188,10 @@ details.ocr pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-
 .bar2 i{display:block;height:100%;background:var(--brick);width:0;transition:width .2s}
 @media(prefers-reduced-motion:reduce){.bar2 i{transition:none}}
 
+.tag{display:inline-block;font-size:12px;font-weight:600;line-height:1.4;padding:1px 8px;border-radius:999px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);vertical-align:1px;white-space:nowrap}
+.mems{list-style:none;margin:0 0 12px;padding:0}
+.mems li{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.mems li .mute{flex:1;font-size:14px}
+.madd{display:flex;gap:8px;align-items:center}
+.madd input{flex:1}
+.hint{font-size:13px;margin:-6px 0 12px}

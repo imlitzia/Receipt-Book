@@ -82,7 +82,7 @@ When you first link a phone that already has entries, it uploads all of them to 
 
 You can work in the sheet as well as the app:
 
-- **Change** any expense in the white columns (Date through Note). The app picks up the change next time it syncs.
+- **Change** any expense in the white columns (Date through Responsible). The app picks up the change next time it syncs.
 - **Add** an expense by typing a new row with at least a **Date** and a **Total**. The sheet gives it an ID automatically.
 - **Delete** an expense by selecting its cells from Date to Photos and pressing **Delete** to clear them. Don't right-click → *Delete row*; the app can't see that kind of deletion, so the expense would stay on your phones.
 - **Memos** work the same way on the Memos tab.
