@@ -2,31 +2,20 @@
    Data lives in IndexedDB on the device and syncs to the owner's own Google Sheet when linked. */
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const CATS=[['Groceries','#3f8a4e'],['Eating out','#c8371e'],['Transport','#2f6db5'],['Shopping','#8a4fb0'],['Home & utilities','#b07a14'],['Health','#1f8a8a'],['Fun & hobbies','#d1567f'],['Bills & subscriptions','#5c6670'],['Travel','#2b7f9f'],['Other','#8b8378']];
+const {esc,CATS,catColor,UNASSIGNED,pad,iso,pd,todayS,mStart,mEnd,fmtD,num,sortBudgets,budgetSummary,budgetSlip}=RB;
 const PAYS=['Cash','Credit card','Debit card','IC card (Suica etc.)','QR pay (PayPay etc.)','Bank transfer','Other'];
 const CURS=['JPY','USD','EUR','GBP','KRW','CNY','TWD','HKD','SGD','THB','AUD','CAD','NZD','CHF','INR','PHP','VND','IDR','MYR'];
-const catColor=c=>(CATS.find(x=>x[0]===c)||CATS[9])[1];
-const MCOLS=['#2f6db5','#c8371e','#3f8a4e','#8a4fb0','#b07a14','#1f8a8a','#d1567f','#5c6670'];
-const UNASSIGNED='Not assigned';
-const memColor=m=>{if(!m||m===UNASSIGNED)return '#8b8378';const i=S.set.members.indexOf(m);if(i>=0)return MCOLS[i%MCOLS.length];let h=0;for(const c of m)h=(h*31+c.charCodeAt(0))>>>0;return MCOLS[h%MCOLS.length]};
+const memColor=m=>RB.memColor(m,S.set.members);
 const cleanMembers=l=>[...new Set((Array.isArray(l)?l:String(l||'').split(',')).map(x=>String(x).trim()).filter(Boolean))];
-const pad=n=>String(n).padStart(2,'0');
-const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-const pd=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
 const add=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return iso(d)};
-const todayS=()=>iso(new Date());
 const nowT=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
 const monday=s=>{const d=pd(s);d.setDate(d.getDate()-(d.getDay()+6)%7);return iso(d)};
-const mStart=s=>s.slice(0,8)+'01';
-const mEnd=s=>{const d=pd(s);return iso(new Date(d.getFullYear(),d.getMonth()+1,0))};
-const fmtD=(s,o)=>pd(s).toLocaleDateString(undefined,o);
-const num=v=>{const n=parseFloat(String(v??'').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const abs=p=>new URL(p,location.href).href;
 
-const S={exps:[],notes:{},set:{currency:'JPY',budget:150000,members:[]},view:'day',cur:todayS(),q:'',ready:false};
-let E=null,lastDel=null;
+const KINDS=['exp','note','settings','bud','use'];
+const S={exps:[],notes:{},buds:[],uses:[],page:'receipts',bud:null,set:{currency:'JPY',budget:150000,members:[]},view:'day',cur:todayS(),q:'',ready:false};
+let E=null,lastDel=null,B=null,U=null;
 
 /* ---------- local database (IndexedDB) ---------- */
 const idb={db:null,
@@ -40,6 +29,8 @@ const idb={db:null,
 function applyRec(r){
   if(r.kind==='exp'){S.ever=true;S.exps=S.exps.filter(x=>x.id!==r.id);if(!r.deleted)S.exps.push({...r.data,id:r.id})}
   else if(r.kind==='note'){const d=r.id.slice(5);if(r.deleted||!r.data.text)delete S.notes[d];else S.notes[d]=String(r.data.text)}
+  else if(r.kind==='bud'){S.buds=S.buds.filter(x=>x.id!==r.id);if(!r.deleted)S.buds.push({...r.data,id:r.id})}
+  else if(r.kind==='use'){S.uses=S.uses.filter(x=>x.id!==r.id);if(!r.deleted)S.uses.push({...r.data,id:r.id})}
   else if(r.kind==='settings'&&!r.deleted){if(r.data.currency)S.set.currency=String(r.data.currency);if('budget' in r.data)S.set.budget=num(r.data.budget);if('members' in r.data)S.set.members=cleanMembers(r.data.members)}
 }
 async function writeRec(id,kind,data,deleted=false){
@@ -103,7 +94,7 @@ async function sync(){
   syncing=true;status('Syncing…');
   const c=cfg();
   try{
-    let photoErr=null;
+    let photoErr=null,oldScript=false;
     for(const p of (await idb.all('photos')).filter(p=>!p.up&&p.blob)){
       try{await call('photo_put',{id:p.id,b64:await b64(p.blob)},c);p.up=true;await idb.put('photos',p)}
       catch(e){if(/bad_key|not_set_up|not_web_app/.test(e.message))throw e;photoErr=e}
@@ -111,24 +102,27 @@ async function sync(){
     const dirty=(await idb.all('recs')).filter(r=>r.dirty);
     for(let i=0;i<dirty.length;i+=100){
       const chunk=dirty.slice(i,i+100);
-      await call('push',{recs:chunk.map(r=>({id:r.id,kind:r.kind,data:r.data,deleted:!!r.deleted,updated:r.updated}))},c);
-      for(const r of chunk){const cur=await idb.get('recs',r.id);if(cur&&cur.updated===r.updated){cur.dirty=false;await idb.put('recs',cur)}}
+      const res=await call('push',{recs:chunk.map(r=>({id:r.id,kind:r.kind,data:r.data,deleted:!!r.deleted,updated:r.updated}))},c);
+      for(const r of chunk){
+        // A sheet script from before budgets existed ignores them: keep them waiting until it is updated.
+        if((r.kind==='bud'||r.kind==='use')&&!(res.kinds||[]).includes(r.kind)){oldScript=true;continue}
+        const cur=await idb.get('recs',r.id);if(cur&&cur.updated===r.updated){cur.dirty=false;await idb.put('recs',cur)}}
     }
-    const key='gpull:'+c.url,since=(await idb.get('meta',key))||0;
+    const key='gpull2:'+c.url,since=(await idb.get('meta',key))||0;
     const{recs,cursor}=await call('pull',{since},c);let changed=false;
     for(const row of recs||[]){
-      if(!row||typeof row.id!=='string'||!['exp','note','settings'].includes(row.kind))continue;
+      if(!row||typeof row.id!=='string'||!KINDS.includes(row.kind))continue;
       const cur=await idb.get('recs',row.id);
       if(cur&&cur.dirty&&cur.updated>Number(row.updated))continue;
       if(!cur||Number(row.updated)>=cur.updated){
-        const data=(row.kind==='exp'||row.kind==='settings')&&cur&&!row.deleted?{...cur.data,...row.data}:(row.data||{});
+        const data=row.kind!=='note'&&cur&&!row.deleted?{...cur.data,...row.data}:(row.data||{});
         const r={id:row.id,kind:row.kind,data,deleted:!!row.deleted,updated:Number(row.updated)||0,dirty:false};
         await idb.put('recs',r);applyRec(r);changed=true;
       }
     }
     await idb.put('meta',Number(cursor)||since,key);
     await cleanPhotos(c);
-    lastSync=Date.now();syncErr=photoErr?'Synced, but photos didn’t upload: '+(photoErr.message==='network'?'connection problem':photoErr.message):'';if(changed)render();
+    lastSync=Date.now();syncErr=photoErr?'Synced, but photos didn’t upload: '+(photoErr.message==='network'?'connection problem':photoErr.message):oldScript?'Synced, but budgets need the updated sheet script. See README':'';if(changed)render();
   }catch(e){syncErr=errText(e)}
   finally{syncing=false;baseStatus();if(again){again=false;scheduleSync(500)}}
 }
@@ -146,9 +140,9 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 setInterval(()=>{if(document.visibilityState==='visible')scheduleSync(0)},60000);
 
 /* ---------- money and periods ---------- */
-function money(n,cur,compact){cur=cur||S.set.currency;try{return new Intl.NumberFormat(undefined,compact?{style:'currency',currency:cur,notation:'compact',maximumFractionDigits:1}:{style:'currency',currency:cur}).format(n||0)}catch{return cur+' '+(Math.round((n||0)*100)/100)}}
+const money=(n,cur,compact)=>RB.money(n,cur||S.set.currency,compact);
 const cnum=v=>{try{return new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(v)}catch{return String(Math.round(v))}};
-const home=e=>((e.currency||S.set.currency).toUpperCase()===S.set.currency?num(e.total):num(e.conv));
+const home=e=>RB.homeAmount(e,S.set.currency);
 const total=l=>l.reduce((s,e)=>s+home(e),0);
 const sampleMode=()=>S.ready&&!S.ever&&!S.exps.length;
 const all=()=>sampleMode()?SAMPLE():S.exps;
@@ -186,12 +180,7 @@ function sumBy(list,key){const m={};list.forEach(e=>{const k=key(e);m[k]=(m[k]||
 function catBars(list){return barsBy(list,e=>e.category||'Other',catColor)}
 function hasResp(list){return S.set.members.length>0||list.some(e=>e.responsible)}
 function memBars(list){return hasResp(list)?`<h3>By who’s responsible</h3>${barsBy(list,e=>e.responsible||UNASSIGNED,memColor)}`:''}
-function barsBy(list,key,color){
-  const rows=Object.entries(sumBy(list,key)).filter(r=>r[1]>0).sort((a,b)=>b[1]-a[1]);
-  if(!rows.length)return '<p class="mute">Nothing spent in this period.</p>';
-  const max=rows[0][1],t=rows.reduce((s,r)=>s+r[1],0);
-  return `<div class="bars">${rows.map(([k,v],i)=>`<div class="br"><span class="bl"><i class="dot" style="background:${color(k)}"></i>${esc(k)}</span><span class="bt"><i class="${i?'':'hot'}" style="width:${(v/max*100).toFixed(1)}%"></i></span><span class="bv">${esc(money(v))}</span><span class="bp">${Math.round(v/t*100)}%</span></div>`).join('')}</div>`;
-}
+const barsBy=(list,key,color)=>RB.bars(sumBy(list,key),color,money);
 function daySum(){
   const[a]=range(),list=inRange(a,a),t=total(list),prev=total(inRange(add(a,-1),add(a,-1)));
   let h=`<p class="lab">Spent on ${esc(fmtD(a,{weekday:'long',day:'numeric',month:'long'}))}</p><p class="big">${esc(money(t))}</p>${change(t,prev,'the day before')}`;
@@ -262,6 +251,10 @@ function match(e,q){return [e.merchant,e.category,e.payment,e.responsible,e.note
 function searchList(){const q=S.q.toLowerCase();return all().filter(e=>match(e,q)).sort((x,y)=>(y.date+y.time).localeCompare(x.date+x.time))}
 function render(){
   const ae=document.activeElement,keep=ae&&ae.matches&&ae.matches('textarea[data-d]')?{d:ae.dataset.d,v:ae.value,s:ae.selectionStart}:null;
+  const bp=S.page==='budgets';
+  $$('[data-page]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.page===S.page)));
+  $$('.onR').forEach(x=>{x.hidden=bp});$$('.onB').forEach(x=>{x.hidden=!bp});$('#sum').hidden=false;
+  if(bp)return renderBudgets();
   $$('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(!S.q&&b.dataset.v===S.view)));
   $('#range').textContent=S.q?'Search':label();
   if(S.q){
@@ -277,6 +270,58 @@ function render(){
   }
   hydrate($('#slips'));
   if(keep){const t=$(`textarea[data-d="${keep.d}"]`);if(t){t.value=keep.v;t.focus();try{t.setSelectionRange(keep.s,keep.s)}catch{}}}
+}
+
+/* ---------- budgets: money received and what it was used for ---------- */
+const curBud=()=>S.buds.find(b=>b.id===S.bud)||sortBudgets(S.buds)[0]||null;
+function renderBudgets(){
+  const b=curBud();
+  $$('.needB').forEach(x=>{x.hidden=!b});$('#sum').hidden=!b;
+  if(!b){$('#sum').innerHTML='';$('#slips').innerHTML=S.ready?'<div class="empty"><p>Add the money you were given, then list what you use it for. This is kept apart from your receipts.</p><button type="button" class="primary" data-newbud>New budget</button></div>':'<div class="empty"><p>Opening your budgets…</p></div>';return}
+  $('#sum').innerHTML=budgetSummary(b,sortBudgets(S.buds),S.uses,S.set.currency,true);
+  $('#slips').innerHTML=budgetSlip(b,S.uses,S.set.currency,true);
+}
+function formMsg(id,t){const m=$(id);m.textContent=t||'';m.hidden=!t}
+function openBud(b){
+  B=b?{...b}:{id:null};const c=(b&&b.currency)||S.set.currency;
+  $('#bdTitle').textContent=b?'Edit budget':'New budget';$('#bdDel').hidden=!b;formMsg('#bdMsg','');
+  $('#bName').value=B.name||'';$('#bFrom').value=B.from||'';$('#bAmt').value=B.amount??'';$('#bDate').value=b?B.date||'':todayS();$('#bNote').value=B.note||'';
+  opts($('#bCur'),CURS.includes(c)?CURS:[c,...CURS],c);
+  $('#bd').showModal();
+}
+function saveBud(ev){
+  ev.preventDefault();const name=$('#bName').value.trim(),amount=num($('#bAmt').value);
+  if(!name){formMsg('#bdMsg','Give this budget a name.');$('#bName').focus();return}
+  if(!(amount>0)){formMsg('#bdMsg','Enter the amount you were given.');$('#bAmt').focus();return}
+  const id=B.id||newId(),isNew=!B.id;B=null;$('#bd').close();S.bud=id;
+  writeRec(id,'bud',{name,from:$('#bFrom').value.trim(),amount,currency:$('#bCur').value,date:$('#bDate').value,note:$('#bNote').value.trim()});
+  toast(isNew?'Budget added':'Changes saved');
+}
+function delBud(id){
+  const b=S.buds.find(x=>x.id===id);if(!b)return;
+  const all=[['bud',b],...S.uses.filter(u=>u.budget===id).map(u=>['use',u])];
+  const write=del=>all.forEach(([kind,{id:i,...data}])=>writeRec(i,kind,data,del));
+  write(true);toast('Budget and its entries deleted',()=>{S.bud=id;write(false)});
+}
+function openUse(u){
+  const b=curBud();if(!b)return;
+  U=u?{...u}:{id:null,budget:b.id,date:todayS()};
+  $('#usTitle').textContent=u?'Edit spending':'Add spending';$('#usDel').hidden=!u;formMsg('#usMsg','');
+  $('#uWhat').value=U.what||'';$('#uAmt').value=U.amount??'';$('#uDate').value=U.date||todayS();$('#uNote').value=U.note||'';
+  $('#uBud').innerHTML=sortBudgets(S.buds).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');$('#uBud').value=U.budget;$('#uBudWrap').hidden=S.buds.length<2;
+  $('#us').showModal();
+}
+function saveUse(ev){
+  ev.preventDefault();const what=$('#uWhat').value.trim(),amount=num($('#uAmt').value);
+  if(!what){formMsg('#usMsg','Enter what you used the money for.');$('#uWhat').focus();return}
+  if(!(amount>0)){formMsg('#usMsg','Enter how much it cost.');$('#uAmt').focus();return}
+  const id=U.id||newId(),isNew=!U.id,budget=$('#uBud').value||U.budget;U=null;$('#us').close();S.bud=budget;
+  writeRec(id,'use',{budget,what,amount,date:$('#uDate').value||todayS(),note:$('#uNote').value.trim()});
+  toast(isNew?'Spending added':'Changes saved');
+}
+function delUse(id){
+  const u=S.uses.find(x=>x.id===id);if(!u)return;const{id:_i,...data}=u;
+  writeRec(id,'use',data,true);toast('Entry deleted',()=>writeRec(id,'use',data));
 }
 
 /* ---------- on-device receipt reading ---------- */
@@ -416,7 +461,7 @@ async function restore(file){
   try{
     const j=JSON.parse(await file.text());if(!j||j.app!=='receipt-book'||!Array.isArray(j.recs))throw 0;
     let n=0;
-    for(const r of j.recs){if(!r||typeof r.id!=='string'||!['exp','note','settings'].includes(r.kind))continue;const cur=await idb.get('recs',r.id);
+    for(const r of j.recs){if(!r||typeof r.id!=='string'||!KINDS.includes(r.kind))continue;const cur=await idb.get('recs',r.id);
       if(!cur||num(r.updated)>cur.updated){const x={id:r.id,kind:r.kind,data:r.data||{},deleted:!!r.deleted,updated:num(r.updated)||Date.now(),dirty:true};await idb.put('recs',x);applyRec(x);n++}}
     for(const p of j.photos||[]){if(typeof p.id!=='string'||!/^data:image\//.test(p.data||''))continue;if(await idb.get('photos',p.id))continue;const blob=await (await fetch(p.data)).blob();await idb.put('photos',{id:p.id,blob,up:false,at:Date.now()})}
     render();scheduleSync(0);toast(`Restored ${n} ${n===1?'entry':'entries'}`);
@@ -437,6 +482,23 @@ async function connect(){
     await sync();sMsg($('#status').textContent)}
   catch(e){sMsg(errText(e).replace(/^Sync (stopped|paused): /,''),true)}
 }
+/* ---------- settings: view-only link ---------- */
+function shMsg(t,err){const m=$('#shMsg');m.textContent=t||'';m.classList.toggle('err',!!err)}
+async function share(op){
+  $('#shOn').hidden=$('#shOff').hidden=true;
+  if(!linked()){shMsg('Link your Google Sheet above first. The view-only page reads from it.');return}
+  const c=cfg();shMsg('Checking…');
+  try{
+    const{key}=await call('share',{op},c);
+    $('#shOn').hidden=!key;$('#shOff').hidden=!!key;
+    $('#shUrl').value=key?abs('view.html')+'#'+new URLSearchParams({u:c.url,k:key}):'';$('#shOpen').href=$('#shUrl').value||'#';
+    shMsg(op==='new'?'New link made. The old one no longer works.':op==='off'?'The link is off. Nobody can open it now.':'');
+  }catch(e){shMsg(e.message==='unknown_action'?'Your sheet has an older version of the script. Paste in the new google-sheet-sync.gs and deploy a new version; the README has the steps.':errText(e).replace(/^Sync (stopped|paused): /,''),true)}
+}
+async function copyShare(){
+  const i=$('#shUrl');
+  try{await navigator.clipboard.writeText(i.value);shMsg('Link copied.')}catch{i.focus();i.select();shMsg('Press and hold the link to copy it.')}
+}
 /* ---------- settings: members (who is responsible for a payment) ---------- */
 function renderMembers(){
   const ms=S.set.members;
@@ -456,12 +518,16 @@ function removeMember(i){
 let tTimer=null,tUndo=null;
 function toast(t,undo){$('#tMsg').textContent=t;tUndo=undo||null;$('#tBtn').hidden=!undo;$('#toast').hidden=false;clearTimeout(tTimer);tTimer=setTimeout(()=>{$('#toast').hidden=true;tUndo=null},undo?7000:3200)}
 async function openLb(pid){const u=await photoURL(pid);if(!u)return toast('That photo isn’t on this device yet. It will download when sync can reach your sheet.');$('#lbImg').src=u;$('#lb').showModal()}
-function go(n){S.cur=moved(n);render()}
+function go(n){if(S.page!=='receipts')return;S.cur=moved(n);render()}
 
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('button');if(!t)return;
   if(t.dataset.v){S.view=t.dataset.v;S.q='';$('#q').value='';render();return}
   if(t.dataset.go){S.cur=t.dataset.go;S.view='day';S.q='';$('#q').value='';render();scrollTo({top:0,behavior:'smooth'});return}
+  if(t.dataset.page){S.page=t.dataset.page;render();scrollTo({top:0});return}
+  if(t.dataset.bud){S.bud=t.dataset.bud;render();return}
+  if(t.dataset.newbud!=null){openBud(null);return}
+  if(t.dataset.use){openUse(S.uses.find(x=>x.id===t.dataset.use));return}
   if(t.dataset.ph){openLb(t.dataset.ph);return}
   if(t.classList.contains('ent')){const e=all().find(x=>x.id===t.dataset.id);if(!e)return;if(e.sample){toast('This is a sample. Scan or add your first expense to start your own book.');return}openEd(e);return}
   if(t.dataset.add){openEd(null,t.dataset.add);return}
@@ -472,7 +538,7 @@ document.addEventListener('click',ev=>{
     case 'prev':go(-1);break;case 'next':go(1);break;
     case 'todayBtn':S.cur=todayS();S.q='';$('#q').value='';render();break;
     case 'addBtn':case 'addBtn2':openEd(null);break;
-    case 'setBtn':opts($('#sCur'),CURS.includes(S.set.currency)?CURS:[S.set.currency,...CURS],S.set.currency);$('#sBud').value=num(S.set.budget)||'';renderMembers();sMsg(syncErr,!!syncErr);syncUI();$('#st').showModal();break;
+    case 'setBtn':opts($('#sCur'),CURS.includes(S.set.currency)?CURS:[S.set.currency,...CURS],S.set.currency);$('#sBud').value=num(S.set.budget)||'';renderMembers();sMsg(syncErr,!!syncErr);syncUI();share('status');$('#st').showModal();break;
     case 'stClose':$('#st').close();break;
     case 'edClose':case 'edCancel':closeEd();break;
     case 'edDel':{const id=E&&E.id;closeEd();if(id)delExp(id);break}
@@ -481,17 +547,29 @@ document.addEventListener('click',ev=>{
     case 'csvBtn':exportCsv();break;
     case 'tBtn':if(tUndo){tUndo();tUndo=null}$('#toast').hidden=true;break;
     case 'lbClose':$('#lb').close();break;
-    case 'sConnect':connect();break;
+    case 'sConnect':connect().then(()=>share('status'));break;
     case 'mAdd':addMember();break;
-    case 'sForget':setCfg(null);syncErr='';syncUI();baseStatus();sMsg('Unlinked. Your data stays on this device and in the sheet.');break;
+    case 'sForget':setCfg(null);syncErr='';syncUI();share('status');baseStatus();sMsg('Unlinked. Your data stays on this device and in the sheet.');break;
     case 'sSync':sync().then(()=>sMsg($('#status').textContent));break;
     case 'bkDown':backup();break;
+    case 'budEdit':openBud(curBud());break;
+    case 'useAdd':case 'useAdd1':case 'useAdd2':openUse(null);break;
+    case 'bdClose':case 'bdCancel':$('#bd').close();break;
+    case 'usClose':case 'usCancel':$('#us').close();break;
+    case 'bdDel':{const id=B&&B.id;$('#bd').close();if(id)delBud(id);break}
+    case 'usDel':{const id=U&&U.id;$('#us').close();if(id)delUse(id);break}
+    case 'shMake':share('on');break;
+    case 'shCopy':copyShare();break;
+    case 'shNew':if(confirm('Make a new link? Anyone using the current link will lose access.'))share('new');break;
+    case 'shStop':if(confirm('Turn off the link? Nobody will be able to open it.'))share('off');break;
   }
 });
 $('#items').addEventListener('input',()=>{readItems();itemSum()});
 $('#fTotal').addEventListener('input',itemSum);
 $('#fCur').addEventListener('input',()=>{convVis();itemSum()});
 $('#edf').addEventListener('submit',saveEd);
+$('#bdf').addEventListener('submit',saveBud);
+$('#usf').addEventListener('submit',saveUse);
 $('#mName').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();addMember()}});
 $('#ed').addEventListener('cancel',ev=>{ev.preventDefault();closeEd()});
 $('#lb').addEventListener('click',ev=>{if(ev.target.id==='lb')$('#lb').close()});

@@ -6,13 +6,17 @@
  */
 
 var TABLES = {
-  exp: { name: 'Expenses', head: ['Date', 'Time', 'Shop', 'Category', 'Paid with', 'Total', 'Currency', 'In home currency', 'Tax', 'Items', 'Note', 'Responsible', 'Photos', 'ID', 'Photo IDs', 'Updated', 'Synced'], user: 13 },
+  exp: { name: 'Expenses', head: ['Date', 'Time', 'Shop', 'Category', 'Paid with', 'Total', 'Currency', 'In home currency', 'Tax', 'Items', 'Note', 'Responsible', 'Photos', 'ID', 'Photo IDs', 'Updated', 'Synced'], user: 13, id: 13, data: 12 },
   note: { name: 'Memos', head: ['Date', 'Memo', 'Updated', 'Synced'], user: 2 },
-  settings: { name: 'Settings', head: ['Home currency', 'Monthly budget', 'Members', 'Updated', 'Synced'], user: 3 }
+  settings: { name: 'Settings', head: ['Home currency', 'Monthly budget', 'Members', 'Updated', 'Synced'], user: 3 },
+  // id: zero-based ID column. data: how many leading columns must be cleared to delete a row. text: columns kept as plain text.
+  bud: { name: 'Budgets', head: ['Budget', 'From', 'Amount', 'Currency', 'Date received', 'Note', 'ID', 'Updated', 'Synced'], user: 6, id: 6, data: 6, text: [1, 2, 4, 6, 7] },
+  use: { name: 'Budget spending', head: ['Date', 'Budget', 'What', 'Amount', 'Note', 'ID', 'Budget ID', 'Updated', 'Synced'], user: 5, id: 5, data: 5, text: [2, 3, 5, 6, 7] }
 };
 var DEL = { name: 'Deleted', head: ['ID', 'Kind', 'Updated', 'Synced'] };
 var PH = { name: 'Photo files', head: ['Photo ID', 'File ID'] };
 var EXP_RESP = 11, EXP_PHOTOS = 12, EXP_ID = 13, EXP_PIDS = 14; // zero-based columns in Expenses
+var USE_NAME = 1, USE_BUD = 6; // zero-based columns in Budget spending
 
 /* ---------- menu and one-time setup ---------- */
 
@@ -26,7 +30,7 @@ function onOpen() {
 
 function setup() {
   var ss = SpreadsheetApp.getActive();
-  [TABLES.exp, TABLES.note, TABLES.settings, DEL, PH].forEach(function (t) { sheetFor(ss, t); });
+  [TABLES.exp, TABLES.note, TABLES.settings, TABLES.bud, TABLES.use, DEL, PH].forEach(function (t) { sheetFor(ss, t); });
   var exp = ss.getSheetByName(TABLES.exp.name);
   var rows = Math.max(exp.getMaxRows() - 1, 1);
   exp.getRange(2, 1, rows, 1).setNumberFormat('yyyy-mm-dd');
@@ -76,6 +80,7 @@ function sheetFor(ss, t) {
   if (sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, t.head.length).setValues([t.head]).setFontWeight('bold');
     sh.setFrozenRows(1);
+    (t.text || []).forEach(function (c) { sh.getRange(2, c, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@'); });
   } else addMissingColumns(sh, t);
   return sh;
 }
@@ -112,10 +117,17 @@ function doPost(e) {
   var out;
   try {
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
+    var props = PropertiesService.getScriptProperties(), token = props.getProperty('TOKEN');
     if (!token) throw new Error('not_set_up');
+    // The view key opens this one read-only action. Everything below it needs the app key.
+    if (req.action === 'view') {
+      var viewKey = props.getProperty('VIEW_KEY');
+      if (!viewKey || req.token !== viewKey) throw new Error('bad_view_key');
+      return reply(viewData());
+    }
     if (req.token !== token) throw new Error('bad_key');
     switch (req.action) {
+      case 'share': out = withLock(function () { return share(String(req.op)); }); break;
       case 'ping': out = { ok: true, title: SpreadsheetApp.getActive().getName() }; break;
       case 'push': out = withLock(function () { return push(req.recs || []); }); break;
       case 'pull': out = pull(Number(req.since) || 0); break;
@@ -127,8 +139,10 @@ function doPost(e) {
   } catch (err) {
     out = { ok: false, error: String(err && err.message || err) };
   }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+  return reply(out);
 }
+
+function reply(out) { return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON); }
 
 function withLock(fn) {
   var lock = LockService.getScriptLock();
@@ -177,6 +191,8 @@ function recToRow(kind, rec, now, photoMap) {
       txt(itemsToText(d.items)), txt(d.note), txt(d.responsible), links, rec.id, pids.join(','), Number(rec.updated), now];
   }
   if (kind === 'note') return [rec.id.slice(5), txt(d.text), Number(rec.updated), now];
+  if (kind === 'bud') return [txt(d.name), txt(d.from), num(d.amount), txt(d.currency), d.date || '', txt(d.note), rec.id, Number(rec.updated), now];
+  if (kind === 'use') return [d.date || '', '', txt(d.what), num(d.amount), txt(d.note), rec.id, str(d.budget), Number(rec.updated), now]; // name: see fillBudgetNames
   return [txt(d.currency), d.budget === undefined ? '' : num(d.budget), txt((d.members || []).join(', ')), Number(rec.updated), now];
 }
 
@@ -192,13 +208,17 @@ function rowToRec(kind, row) {
     } };
   }
   if (kind === 'note') return { id: 'note:' + fmtDate(row[0]), kind: 'note', deleted: !str(row[1]).trim(), updated: Number(row[n - 2]) || 0, data: { text: str(row[1]) } };
+  if (kind === 'bud') return { id: str(row[TABLES.bud.id]), kind: 'bud', deleted: false, updated: Number(row[n - 2]) || 0, data: {
+    name: str(row[0]), from: str(row[1]), amount: num(row[2]), currency: str(row[3]).trim().toUpperCase().slice(0, 3), date: fmtDate(row[4]), note: str(row[5]) } };
+  if (kind === 'use') return { id: str(row[TABLES.use.id]), kind: 'use', deleted: false, updated: Number(row[n - 2]) || 0, data: {
+    budget: str(row[USE_BUD]), date: fmtDate(row[0]), what: str(row[2]), amount: num(row[3]), note: str(row[4]) } };
   return { id: 'settings', kind: 'settings', deleted: false, updated: Number(row[n - 2]) || 0,
     data: { currency: str(row[0]).toUpperCase() || 'JPY', budget: num(row[1]),
       members: str(row[2]).split(',').map(function (x) { return x.trim(); }).filter(String) } };
 }
 
 function idOf(kind, row) {
-  if (kind === 'exp') return str(row[EXP_ID]);
+  if (TABLES[kind].id !== undefined) return str(row[TABLES[kind].id]);
   if (kind === 'note') { var d = fmtDate(row[0]); return d ? 'note:' + d : ''; }
   return 'settings';
 }
@@ -253,9 +273,46 @@ function push(recs) {
     else { t.put(r.id, recToRow(r.kind, r, now, photos)); if (tomb) del.remove(r.id); }
     applied++;
   });
+  fillBudgetNames(tables.bud, tables.use);
   Object.keys(tables).forEach(function (k) { tables[k].save(); });
   del.save();
-  return { ok: true, applied: applied };
+  return { ok: true, applied: applied, kinds: Object.keys(TABLES) };
+}
+
+// Budget spending rows show their budget's name, so the tab reads well on its own. The link itself is the Budget ID.
+function fillBudgetNames(bud, use) {
+  var names = {};
+  bud.rows.concat(bud.added).forEach(function (r) { names[str(r[TABLES.bud.id])] = r[0]; });
+  function fill(r) {
+    var name = names[str(r[USE_BUD])];
+    if (name === undefined || str(name) === str(r[USE_NAME])) return false;
+    r[USE_NAME] = name; return true;
+  }
+  use.rows.forEach(function (r, i) { if (fill(r)) use.changed[i] = true; });
+  use.added.forEach(fill);
+}
+
+/* ---------- view-only link ---------- */
+
+function share(op) {
+  var props = PropertiesService.getScriptProperties(), key = props.getProperty('VIEW_KEY') || '';
+  if (op === 'off') { props.deleteProperty('VIEW_KEY'); key = ''; }
+  else if (op === 'new' || (op === 'on' && !key)) { key = makeKey(); props.setProperty('VIEW_KEY', key); }
+  return { ok: true, key: key };
+}
+
+// Everything a viewer receives. Notes, memos, photos and payment methods are left out on purpose.
+function viewData() {
+  function recs(k) {
+    return new Table(TABLES[k], k).rows.filter(function (r) { return idOf(k, r); }).map(function (r) { var x = rowToRec(k, r); x.data.id = x.id; return x.data; });
+  }
+  function pick(list, keys) { return list.map(function (d) { var o = {}; keys.forEach(function (k) { o[k] = d[k]; }); return o; }); }
+  var set = recs('settings')[0] || { currency: 'JPY', members: [] }, buds = recs('bud'), known = {};
+  buds.forEach(function (b) { known[b.id] = true; });
+  return { ok: true, currency: set.currency, members: set.members,
+    exps: pick(recs('exp').filter(function (e) { return e.date; }), ['id', 'date', 'time', 'merchant', 'category', 'responsible', 'total', 'currency', 'conv', 'items']),
+    buds: pick(buds, ['id', 'name', 'from', 'amount', 'currency', 'date']),
+    uses: pick(recs('use').filter(function (u) { return u.date && known[u.budget]; }), ['id', 'budget', 'date', 'what', 'amount']) };
 }
 
 function pull(since) {
@@ -266,7 +323,7 @@ function pull(since) {
       var synced = Number(row[row.length - 1]) || 0;
       if (synced <= from || !idOf(k, row)) return;
       var r = rowToRec(k, row);
-      if (k === 'exp' && !r.data.date) return;
+      if ((k === 'exp' || k === 'use') && !r.data.date) return;
       recs.push(r);
       if (synced > cursor) cursor = synced;
     });
@@ -339,12 +396,18 @@ function onEdit(e) {
     if (r1 < 2) return;
     var now = Date.now(), vals = sh.getRange(r0, 1, r1 - r0 + 1, w).getValues(), tombs = [], toDelete = [];
     for (var i = 0; i < vals.length; i++) {
-      var row = vals[i], r = r0 + i, empty = row.slice(0, kind === 'exp' ? EXP_PHOTOS : t.user).every(function (v) { return v === '' || v === null; });
-      if (kind === 'exp') {
-        if (empty) { if (row[EXP_ID]) { tombs.push([str(row[EXP_ID]), 'exp', now, now]); toDelete.push(r); } continue; }
-        if (!row[EXP_ID]) sh.getRange(r, EXP_ID + 1).setValue('g' + now.toString(36) + r.toString(36));
+      var row = vals[i], r = r0 + i, empty = row.slice(0, t.data || t.user).every(function (v) { return v === '' || v === null; });
+      if (t.id !== undefined) {
+        if (empty) { if (row[t.id]) { tombs.push([str(row[t.id]), kind, now, now]); toDelete.push(r); } continue; }
+        if (kind === 'use') linkBudget(sh, r, row);
+        if (!row[t.id]) sh.getRange(r, t.id + 1).setValue('g' + now.toString(36) + r.toString(36));
       } else if (empty) continue;
       sh.getRange(r, w - 1, 1, 2).setValues([[now, now]]);
+    }
+    if (kind === 'bud') {
+      var use = new Table(TABLES.use, 'use');
+      fillBudgetNames(new Table(TABLES.bud, 'bud'), use);
+      use.save();
     }
     if (tombs.length) {
       var del = new Table(DEL, null);
@@ -353,4 +416,12 @@ function onEdit(e) {
       toDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
     }
   } catch (err) { /* never block typing in the sheet */ }
+}
+
+// Match the budget name typed on a spending row to its budget.
+function linkBudget(sh, r, row) {
+  var bud = new Table(TABLES.bud, 'bud'), name = str(row[USE_NAME]).trim().toLowerCase(), cur = bud.get(str(row[USE_BUD]));
+  if (cur && str(cur[0]).trim().toLowerCase() === name) return;
+  var hit = name ? bud.rows.filter(function (b) { return b[TABLES.bud.id] && str(b[0]).trim().toLowerCase() === name; })[0] : null;
+  sh.getRange(r, USE_BUD + 1).setValue(hit ? str(hit[TABLES.bud.id]) : '');
 }

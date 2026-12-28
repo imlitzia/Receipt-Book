@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Receipt Book (view only)</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141210">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand"><h1>Receipt Book</h1><span id="status" role="status">Loading…</span></div>
+  <span class="vo">View only</span>
+</div></header>
+<nav class="tabs" aria-label="Section"><div class="wrap"><button type="button" data-page="receipts">Receipts</button><button type="button" data-page="budgets">Budgets</button></div></nav>
+<div class="bar" id="mbar"><div class="wrap">
+  <div class="nav"><button type="button" class="arrow" id="prev" aria-label="Previous month">‹</button><b id="range"></b><button type="button" class="arrow" id="next" aria-label="Next month">›</button><button type="button" class="ghost sm" id="nowBtn">This month</button></div>
+</div></div>
+<main class="wrap grid">
+  <section class="panel sum" id="sum"></section>
+  <section id="slips"></section>
+</main>
+<script src="shared.js"></script>
+<script src="view.js"></script>
+</body>
+</html>

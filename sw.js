@@ -1,6 +1,6 @@
 /* Receipt Book offline support. Change VERSION whenever you upload new app files. */
-const VERSION = 'rb-2026-12-23';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parse.js', 'manifest.webmanifest',
+const VERSION = 'rb-2026-12-28';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'shared.js', 'view.html', 'view.js', 'parse.js', 'manifest.webmanifest',
   'ocr.js', 'vendor/paddleocr.js', 'vendor/ort/ort.wasm.min.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

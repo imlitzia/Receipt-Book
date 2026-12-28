@@ -195,3 +195,25 @@ details.ocr pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-
 .madd{display:flex;gap:8px;align-items:center}
 .madd input{flex:1}
 .hint{font-size:13px;margin:-6px 0 12px}
+
+/* sections (Receipts, Budgets), budgets and the view-only page */
+.tabs{border-bottom:1px solid var(--line);margin-bottom:0}
+.tabs .wrap{display:flex;gap:24px}
+.tabs button{min-height:48px;padding:0;border:0;border-bottom:3px solid transparent;background:none;font-weight:600;color:var(--mute)}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--brick)}
+.tabs + .bar[hidden] ~ .grid{padding-top:20px}
+.big.neg{color:var(--brick)}
+.blist{display:grid;gap:6px}
+.bpick{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 12px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:4px;background:none;text-align:left;font-size:14px}
+.bpick b{overflow-wrap:anywhere}
+.bpick:hover,.bpick[aria-pressed=true]{border-color:var(--ink)}
+.bpick[aria-pressed=true]{background:var(--soft)}
+.slip span.dlink:hover{text-decoration:none}
+.ent.use{grid-template-columns:4em minmax(0,1fr) auto}
+.ent.ro:hover{background:none}
+.vo{border:1px solid color-mix(in srgb,var(--bg) 35%,var(--ink));border-radius:999px;padding:4px 14px;font-size:14px;font-weight:600}
+.its{padding:0 4px 8px calc(3.6em + 14px);font-size:14px}
+.its summary{cursor:pointer;color:var(--mute);min-height:28px}
+.its ul{list-style:none;margin:0;padding:0}
+.ents .its li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border:0}
+.its li span:first-child{overflow-wrap:anywhere}

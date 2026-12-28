@@ -45,7 +45,7 @@ Do this part on a computer; the Apps Script editor is hard to use on a phone.
 4. If no message appears after you allow access, choose **Receipt Book → Set up sync** again.
 5. A message shows your **app key**, a long code. Copy it somewhere for a moment. You can see it again any time with **Receipt Book → Show app key**.
 
-The sheet now has **Expenses**, **Memos** and **Settings** tabs.
+The sheet now has **Expenses**, **Memos**, **Settings**, **Budgets** and **Budget spending** tabs.
 
 ### c. Publish the script as a web app
 1. Back in the Apps Script tab, click **Deploy → New deployment**.
@@ -86,7 +86,8 @@ You can work in the sheet as well as the app:
 - **Add** an expense by typing a new row with at least a **Date** and a **Total**. The sheet gives it an ID automatically.
 - **Delete** an expense by selecting its cells from Date to Photos and pressing **Delete** to clear them. Don't right-click → *Delete row*; the app can't see that kind of deletion, so the expense would stay on your phones.
 - **Memos** work the same way on the Memos tab.
-- Leave the grey columns (ID, Photo IDs, Updated, Synced) and the tab names as they are; sync depends on them.
+- **Budgets** work the same way on the Budgets tab. On **Budget spending**, type a **Date**, the **Budget** name exactly as it appears on the Budgets tab, **What** and **Amount**.
+- Leave the grey columns (ID, Photo IDs, Budget ID, Updated, Synced) and the tab names as they are; sync depends on them.
 - The **Photos** column links to each receipt photo in your Drive's *Receipt Book photos* folder.
 - **Items** are written as `name price; name x2 price`. Keep that pattern if you edit them.
 
@@ -102,10 +103,29 @@ You can work in the sheet as well as the app:
 - **Day / Week / Month:** switch views at the top, and use **‹ ›** to move between periods. Tap a day in Week or Month view to open its memo.
 - **Edit:** tap any entry. **Delete** offers Undo for a few seconds.
 - **Memo:** each day has a free-text memo that saves as you type.
-- **Budget:** set a monthly budget in Settings for the progress bar, the month-end projection and a daily allowance.
+- **Budgets tab:** for money you were given to spend, such as 50,000 from Dad. Tap **New budget**, then **Add spending** for each thing you use it for, and the app shows what's left. These entries are separate from your receipts and don't count in their totals.
+- **Monthly budget:** set a monthly budget in Settings for the progress bar, the month-end projection and a daily allowance.
 - **Other currencies:** type the code (USD, EUR…) and what it cost in your home currency.
 - **Search** across shops, items, notes and memos, and **Export CSV** for the period you're viewing.
 - **Backup:** Settings → *Download backup* saves everything, photos included, in one file. *Restore from backup* merges it back.
+
+---
+
+## Sharing a view-only link
+
+People with the link can see your receipts and budgets, but can't add, change or delete anything.
+
+1. Link your Google Sheet first (part 2 and 3 above). The page reads from it.
+2. In the app, open **Settings → View-only link → Create link**, then **Copy link** and send it.
+
+- **What they see:** receipts (shop, date, category, who's responsible, items, total) and budgets (amount, who gave it, what it was used for). Notes, memos, photos and payment methods are never sent.
+- **Anyone who has the link can open it**, so send it only to people you trust. **Make new link** cuts off the old one, and **Turn off** stops it completely.
+- The link has its own key, which the script accepts for reading only. Never share your **app key**; that one allows changes.
+
+### If you set up your sheet before budgets were added
+1. Upload the new app files to GitHub.
+2. In your sheet, open **Extensions → Apps Script**, replace all the code with the new `google-sheet-sync.gs`, and **Save**.
+3. Choose **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. Your URL and app key stay the same.
 
 ---
 
@@ -122,6 +142,8 @@ You can work in the sheet as well as the app:
 | File | What it does |
 |---|---|
 | `index.html`, `style.css`, `app.js` | The app |
+| `view.html`, `view.js` | The view-only page |
+| `shared.js` | Code used by both the app and the view-only page |
 | `parse.js` | Turns the text read from a receipt into shop, date, total, items and so on |
 | `google-sheet-sync.gs` | The script you paste into your Google Sheet for sync |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Home-screen install and offline use |

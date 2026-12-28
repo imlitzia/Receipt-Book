@@ -20,16 +20,19 @@
 <header class="top"><div class="wrap">
   <div class="brand"><h1>Receipt Book</h1><span id="status">Opening your book…</span></div>
   <div class="tools">
-    <input id="q" type="search" placeholder="Search shops, items, memos" aria-label="Search">
+    <input id="q" class="onR" type="search" placeholder="Search shops, items, memos" aria-label="Search">
     <button id="setBtn" class="ghost" type="button">Settings</button>
-    <button id="addBtn" class="ghost" type="button">Add by hand</button>
-    <label class="btn primary scan" for="file">Scan receipt</label>
+    <button id="addBtn" class="ghost onR" type="button">Add by hand</button>
+    <label class="btn primary scan onR" for="file">Scan receipt</label>
+    <button class="ghost onB" type="button" data-newbud hidden>New budget</button>
+    <button id="useAdd1" class="primary scan onB needB" type="button" hidden>Add spending</button>
   </div>
 </div></header>
 <input id="file" type="file" accept="image/*" hidden>
 <input id="more" type="file" accept="image/*" multiple hidden>
 <input id="bkFile" type="file" accept="application/json,.json" hidden>
-<nav class="bar"><div class="wrap">
+<nav class="tabs" aria-label="Section"><div class="wrap"><button type="button" data-page="receipts" aria-pressed="true">Receipts</button><button type="button" data-page="budgets" aria-pressed="false">Budgets</button></div></nav>
+<nav class="bar onR"><div class="wrap">
   <div class="seg" role="group" aria-label="Period"><button type="button" data-v="day">Day</button><button type="button" data-v="week">Week</button><button type="button" data-v="month">Month</button></div>
   <div class="nav"><button type="button" class="arrow" id="prev" aria-label="Previous">‹</button><b id="range"></b><button type="button" class="arrow" id="next" aria-label="Next">›</button><button type="button" class="ghost sm" id="todayBtn">Today</button></div>
 </div></nav>
@@ -37,7 +40,8 @@
   <section class="panel sum" id="sum" aria-live="polite"></section>
   <section id="slips"></section>
 </main>
-<div class="fab"><button type="button" class="ghost" id="addBtn2">Add by hand</button><label class="btn primary" for="file">Scan receipt</label></div>
+<div class="fab onB needB" hidden><button type="button" class="primary" id="useAdd2">Add spending</button></div>
+<div class="fab onR"><button type="button" class="ghost" id="addBtn2">Add by hand</button><label class="btn primary" for="file">Scan receipt</label></div>
 
 <dialog id="ed"><form id="edf" class="dlg" novalidate>
   <div class="dh"><h2 id="edTitle">New expense</h2><button type="button" class="x" id="edClose" aria-label="Close">×</button></div>
@@ -73,6 +77,35 @@
   <div class="df"><button type="button" class="ghost danger" id="edDel">Delete</button><button type="button" class="ghost" id="reread" hidden>Read photo again</button><span class="sp"></span><button type="button" class="ghost" id="edCancel">Cancel</button><button type="submit" class="primary" id="edSave">Save to memo</button></div>
 </form></dialog>
 
+<dialog id="bd"><form id="bdf" class="dlg" novalidate>
+  <div class="dh"><h2 id="bdTitle">New budget</h2><button type="button" class="x" id="bdClose" aria-label="Close">×</button></div>
+  <div id="bdMsg" class="msg" role="alert" hidden></div>
+  <div class="r2">
+    <label class="fl">Budget name<input id="bName" autocomplete="off" placeholder="e.g. Money from Dad"></label>
+    <label class="fl">Who gave it<input id="bFrom" autocomplete="off" placeholder="e.g. Dad"></label>
+  </div>
+  <div class="r3">
+    <label class="fl">Amount<input id="bAmt" inputmode="decimal" autocomplete="off" placeholder="50000"></label>
+    <label class="fl">Currency<select id="bCur"></select></label>
+    <label class="fl">Date received<input id="bDate" type="date"></label>
+  </div>
+  <label class="fl">Note<textarea id="bNote" rows="2"></textarea></label>
+  <div class="df"><button type="button" class="ghost danger" id="bdDel">Delete</button><span class="sp"></span><button type="button" class="ghost" id="bdCancel">Cancel</button><button type="submit" class="primary">Save budget</button></div>
+</form></dialog>
+
+<dialog id="us"><form id="usf" class="dlg" novalidate>
+  <div class="dh"><h2 id="usTitle">Add spending</h2><button type="button" class="x" id="usClose" aria-label="Close">×</button></div>
+  <div id="usMsg" class="msg" role="alert" hidden></div>
+  <label class="fl">What you used it for<input id="uWhat" autocomplete="off"></label>
+  <div class="r2">
+    <label class="fl">Amount<input id="uAmt" inputmode="decimal" autocomplete="off"></label>
+    <label class="fl">Date<input id="uDate" type="date"></label>
+  </div>
+  <label class="fl" id="uBudWrap">Budget<select id="uBud"></select></label>
+  <label class="fl">Note<textarea id="uNote" rows="2"></textarea></label>
+  <div class="df"><button type="button" class="ghost danger" id="usDel">Delete</button><span class="sp"></span><button type="button" class="ghost" id="usCancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+</form></dialog>
+
 <dialog id="st"><div class="dlg">
   <div class="dh"><h2>Settings</h2><button type="button" class="x" id="stClose" aria-label="Close">×</button></div>
   <form id="stf">
@@ -106,8 +139,19 @@
   </div>
 
   <div class="sec">
+    <h3>View-only link</h3>
+    <p class="note">Anyone with this link can see your receipts and budgets, but can’t add or change anything. Notes, memos, photos and payment methods are not shown.</p>
+    <div id="shOff" hidden><button type="button" class="primary sm" id="shMake">Create link</button></div>
+    <div id="shOn" hidden>
+      <label class="fl">Link to share<input id="shUrl" readonly></label>
+      <div class="df"><button type="button" class="primary sm" id="shCopy">Copy link</button><a class="btn ghost sm" id="shOpen" target="_blank" rel="noopener">Open</a><button type="button" class="ghost sm" id="shNew">Make new link</button><button type="button" class="ghost sm danger" id="shStop">Turn off</button></div>
+    </div>
+    <p class="stat" id="shMsg" role="status"></p>
+  </div>
+
+  <div class="sec">
     <h3>Backup</h3>
-    <p class="note">A single file with every expense, memo and photo. Restoring merges it into this device.</p>
+    <p class="note">A single file with every expense, budget, memo and photo. Restoring merges it into this device.</p>
     <div class="df"><button type="button" class="ghost sm" id="bkDown">Download backup</button><label class="btn ghost sm" for="bkFile">Restore from backup</label></div>
   </div>
 </div></dialog>
@@ -117,6 +161,7 @@
 
 <script src="ocr.js"></script>
 <script src="parse.js"></script>
+<script src="shared.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
